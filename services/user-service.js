@@ -1,123 +1,158 @@
 const axios = require('axios');
+const crypto = require('crypto');
 const User = require('../models/user');
 const TopSquad = require('../models/topsquad');
-const uuid = require('uuid');
 
-exports.loginUser = async (
-  userId,
-  accessToken,
-  authenticationType,
-  callback
-) => {
+const DEFAULT_TOKEN_LIFETIME_DAYS = 30;
+const configuredTokenLifetimeDays = Number.parseInt(
+  process.env.TOKEN_LIFETIME_DAYS,
+  10
+);
+
+const TOKEN_LIFETIME_DAYS =
+  configuredTokenLifetimeDays > 0
+    ? configuredTokenLifetimeDays
+    : DEFAULT_TOKEN_LIFETIME_DAYS;
+
+const generateToken = () => crypto.randomBytes(32).toString('base64url');
+
+// Must match the .NET TokenHasher: SHA-256 with standard Base64 output.
+const hashToken = (token) =>
+  crypto.createHash('sha256').update(token, 'utf8').digest('base64');
+
+const issueToken = () => {
+  const token = generateToken();
+
+  return {
+    token,
+    tokenHash: hashToken(token),
+    tokenExpiresAt: new Date(
+      Date.now() + TOKEN_LIFETIME_DAYS * 24 * 60 * 60 * 1000
+    )
+  };
+};
+
+const buildProviderUser = (authenticationType, response) => {
+  if (authenticationType === 2) {
+    return {
+      userId: response.data.sub,
+      email: response.data.email,
+      name: response.data.name,
+      isVerified: true,
+      authenticationType,
+      role: 'User'
+    };
+  }
+
+  return {
+    userId: response.data.id,
+    email: response.data.email,
+    name: response.data.name,
+    isVerified: true,
+    authenticationType,
+    role: 'User'
+  };
+};
+
+exports.loginUser = async (userId, accessToken, authenticationType, callback) => {
   const googleTokenUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${accessToken}`;
   const facebookVerifyTokenEndPoint = `https://graph.facebook.com/me?access_token=${accessToken}&fields=email,name`;
-  const facebookVerifyAppEndpoint = `https://graph.facebook.com/app?access_token=${accessToken}`;
 
   try {
-    let userData = {};
-    let response = null;
+    const providerResponse =
+      authenticationType === 2
+        ? await axios.get(googleTokenUrl)
+        : await axios.get(facebookVerifyTokenEndPoint);
 
-    if (authenticationType == 2) {
-      //Google authentication
-      response = await axios.get(googleTokenUrl);
+    const providerUser = buildProviderUser(authenticationType, providerResponse);
 
-      userData = {
-        userId: response.data.sub,
-        email: response.data.email,
-        name: response.data.name,
-        isVerified: true,
-        authenticationType: authenticationType,
-        role: 'User',
-        token: uuid.v4(),
-      };
-    } else {
-      //Facebook authentication
-      response = await axios.get(facebookVerifyTokenEndPoint);
-      //const response2 = await axios.get(facebookVerifyAppEndpoint);
-
-      userData = {
-        userId: response.data.id,
-        email: response.data.email,
-        name: response.data.name,
-        authenticationType: authenticationType,
-        role: 'User',
-        token: uuid.v4(),
-      };
+    if (!providerUser.email) {
+      callback(null);
+      return;
     }
 
-    console.log(response.data.email);
-    console.log(authenticationType);
+    const issuedToken = issueToken();
+    let user = await User.findOne({
+      email: providerUser.email,
+      authenticationType
+    });
 
-    User.findOne(
-      { email: response.data.email, authenticationType: authenticationType },
-      function (err, doc) {
-        console.log(doc);
-        if (doc) {
-          userData.role = doc.role;
-          userData.token = doc.token;
-        } else {
-          //Create user
-          const user = new User(userData);
-          user
-            .save()
-            .then((result) => {
-              console.log(result);
-              console.log('Created User');
-            })
-            .catch((err) => {
-              console.log(err);
-            });
-        }
+    if (user) {
+      user.userId = providerUser.userId;
+      user.name = providerUser.name;
+      user.role = user.role || 'User';
+      user.tokenHash = issuedToken.tokenHash;
+      user.tokenExpiresAt = issuedToken.tokenExpiresAt;
 
-        callback(userData);
-      }
-    );
+      await user.save();
+
+      // Remove the legacy plaintext token left by older deployments.
+      await User.updateOne({ _id: user._id }, { $unset: { token: 1 } });
+    } else {
+      user = new User({
+        ...providerUser,
+        tokenHash: issuedToken.tokenHash,
+        tokenExpiresAt: issuedToken.tokenExpiresAt
+      });
+
+      await user.save();
+    }
+
+    callback({
+      id: user.userId,
+      userId: user.userId,
+      email: user.email,
+      name: user.name,
+      isVerified: true,
+      authenticationType: user.authenticationType,
+      role: user.role,
+      token: issuedToken.token,
+      tokenExpiresAt: issuedToken.tokenExpiresAt.toISOString()
+    });
   } catch (error) {
-    console.log(error);
+    console.log(error.message);
+    callback(null);
   }
 };
 
 exports.checkAccess = (accessToken, authenticationType, callback) => {
+  if (!accessToken) {
+    callback(null);
+    return;
+  }
+
   User.findOne(
-    { token: accessToken, authenticationType: authenticationType },
+    { tokenHash: hashToken(accessToken), authenticationType },
     function (err, doc) {
-      let userData = null;
-      if (doc) {
-        userData = {
-          userId: doc.userId,
-          email: doc.email,
-          name: doc.name,
-          authenticationType: doc.authenticationType,
-          role: doc.role,
-          token: doc.token,
-        };
+      if (
+        err ||
+        !doc ||
+        !doc.tokenExpiresAt ||
+        doc.tokenExpiresAt <= new Date()
+      ) {
+        callback(null);
+        return;
       }
 
-      callback(userData);
+      callback({
+        userId: doc.userId,
+        email: doc.email,
+        name: doc.name,
+        authenticationType: doc.authenticationType,
+        role: doc.role
+      });
     }
   );
 };
 
 exports.findAllUsers = (callback) => {
-  //Promises syntax
-  // User.find().then( users => {
-  //   callback(users);
-  // })
-
-  //Callback syntax
   User.find((err, users) => {
-    callback(users);
+    callback(users || []);
   });
 };
 
 exports.findAllTopSquads = (callback) => {
-  //Promises syntax
-  // User.find().then( users => {
-  //   callback(users);
-  // })
-
-  //Callback syntax
   TopSquad.find((err, topSquads) => {
-    callback(topSquads);
+    callback(topSquads || []);
   });
 };

@@ -23,10 +23,16 @@ const userSchema = new Schema({
     type: Number,
     required: true
   },
-  token: {
-    type: String,
-    required: true
+  // Compatible with the .NET Football API token model.
+  tokenHash: {
+    type: String
+  },
+  tokenExpiresAt: {
+    type: Date
   }
 });
+
+userSchema.index({ tokenHash: 1 }, { unique: true, sparse: true });
+userSchema.index({ email: 1, authenticationType: 1 });
 
 module.exports = mongoose.model('User', userSchema);

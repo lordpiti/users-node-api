@@ -7,16 +7,14 @@ exports.postAddUser = (req, res, next) => {
   const email = req.body.email;
   const userId = req.body.userId;
   const authenticationType = req.body.authenticationType;
-  const token = req.body.token;
   const name = req.body.name;
   const role = req.body.role;
   const user = new User({
-    Email: email,
-    UserId: userId,
-    Name: name,
-    Role: role,
-    Token: token,
-    AuthenticationType: authenticationType,
+    email: email,
+    userId: userId,
+    name: name,
+    role: role,
+    authenticationType: authenticationType,
   });
   user
     .save()
@@ -34,7 +32,11 @@ exports.loginGoogle = async (req, res, next) => {
   const accessToken = req.body.accessToken;
 
   await userService.loginUser(userId, accessToken, 2, (doc) => {
-    //console.log(doc);
+    if (!doc) {
+      res.status(401).send({ detail: 'Google login failed' });
+      return;
+    }
+
     res.send(doc);
   });
 };
@@ -44,22 +46,40 @@ exports.loginFacebook = async (req, res, next) => {
   const accessToken = req.body.accessToken;
 
   await userService.loginUser(userId, accessToken, 1, (doc) => {
-    //console.log(doc);
+    if (!doc) {
+      res.status(401).send({ detail: 'Facebook login failed' });
+      return;
+    }
+
     res.send(doc);
   });
 };
 
 exports.checkAccess = (req, res, next) => {
-  userService.checkAccess(req.headers['access-token'], '2', (doc) => {
+  const authorization = req.headers.authorization || '';
+  const bearerToken = authorization.startsWith('Bearer ')
+    ? authorization.slice('Bearer '.length).trim()
+    : null;
+  const accessToken = bearerToken || req.headers['access-token'];
+
+  userService.checkAccess(accessToken, 2, (doc) => {
     if (doc) {
       next();
-    } else res.status(403).send({ error: 'access denied' });
+    } else res.status(403).send({ detail: 'access denied' });
   });
 };
 
 exports.getAllUsers = (req, res, next) => {
   userService.findAllUsers((users) => {
-    res.send(users);
+    res.send(
+      users.map((user) => ({
+        userId: user.userId,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        authenticationType: user.authenticationType,
+      }))
+    );
   });
 };
 
