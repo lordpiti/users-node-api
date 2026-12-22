@@ -15,3 +15,10 @@ The login endpoints issue tokens compatible with the .NET Football API:
 The Node API and the .NET API must share the same MongoDB database and `users` collection for the tokens to be accepted by the .NET API.
 
 The response also keeps `userId` for backward compatibility with existing clients; new clients should read `token` and `tokenExpiresAt`.
+
+### Logout
+
+`POST /user/Logout` requires the token in the `Authorization: Bearer <token>` header (the legacy `access-token` header is also accepted). It removes `tokenHash` and `tokenExpiresAt` from the user document, so the token stops working immediately on both the Node and the .NET API.
+
+- `204 No Content` when the token was revoked.
+- `401 Unauthorized` when the token is missing, already revoked or unknown.

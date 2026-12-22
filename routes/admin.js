@@ -17,6 +17,8 @@ router.post('/LoginGoogle', adminController.loginGoogle);
 
 router.post('/Login', adminController.loginFacebook);
 
+router.post('/Logout', adminController.logout);
+
 router.get(
   '/UserList',
   adminController.checkAccess,

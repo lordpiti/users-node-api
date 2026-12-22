@@ -55,17 +55,31 @@ exports.loginFacebook = async (req, res, next) => {
   });
 };
 
-exports.checkAccess = (req, res, next) => {
+const getAccessToken = (req) => {
   const authorization = req.headers.authorization || '';
   const bearerToken = authorization.startsWith('Bearer ')
     ? authorization.slice('Bearer '.length).trim()
     : null;
-  const accessToken = bearerToken || req.headers['access-token'];
 
-  userService.checkAccess(accessToken, 2, (doc) => {
+  return bearerToken || req.headers['access-token'];
+};
+
+exports.checkAccess = (req, res, next) => {
+  userService.checkAccess(getAccessToken(req), 2, (doc) => {
     if (doc) {
       next();
     } else res.status(403).send({ detail: 'access denied' });
+  });
+};
+
+exports.logout = async (req, res, next) => {
+  await userService.logoutUser(getAccessToken(req), (revoked) => {
+    if (!revoked) {
+      res.status(401).send({ detail: 'Logout failed' });
+      return;
+    }
+
+    res.status(204).send();
   });
 };
 

@@ -145,6 +145,27 @@ exports.checkAccess = (accessToken, authenticationType, callback) => {
   );
 };
 
+// Invalidates the token on the server so a copied token cannot be reused after
+// logout. Both fields are removed, matching the .NET revocation behaviour.
+exports.logoutUser = async (accessToken, callback) => {
+  if (!accessToken) {
+    callback(false);
+    return;
+  }
+
+  try {
+    const result = await User.updateOne(
+      { tokenHash: hashToken(accessToken) },
+      { $unset: { tokenHash: 1, tokenExpiresAt: 1 } }
+    );
+
+    callback(result.matchedCount > 0);
+  } catch (error) {
+    console.log(error.message);
+    callback(false);
+  }
+};
+
 exports.findAllUsers = (callback) => {
   User.find((err, users) => {
     callback(users || []);
