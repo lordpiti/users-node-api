@@ -145,6 +145,26 @@ exports.checkAccess = (accessToken, authenticationType, callback) => {
   );
 };
 
+// Resolves the authenticated user for any authentication type. Used by
+// endpoints that need the current user's identity, such as saving their
+// Trading 212 credentials.
+exports.findUserByAccessToken = (accessToken, callback) => {
+  if (!accessToken) {
+    callback(null);
+    return;
+  }
+
+  User.findOne(
+    {
+      tokenHash: hashToken(accessToken),
+      tokenExpiresAt: { $gt: new Date() }
+    },
+    function (err, doc) {
+      callback(!err && doc ? doc : null);
+    }
+  );
+};
+
 // Invalidates the token on the server so a copied token cannot be reused after
 // logout. Both fields are removed, matching the .NET revocation behaviour.
 exports.logoutUser = async (accessToken, callback) => {

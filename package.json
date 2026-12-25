@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node app.js",
     "start-server": "node app.js",
+    "test": "node --test",
     "swagger-autogen": "node swagger.js"
   },
   "author": "LoRD-PiTi",

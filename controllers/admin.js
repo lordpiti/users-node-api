@@ -1,6 +1,9 @@
 const User = require('../models/user');
 const TopSquad = require('../models/topsquad');
 const userService = require('../services/user-service');
+const trading212CredentialService = require('../services/trading212-credential-service');
+
+const MAX_CREDENTIAL_LENGTH = 1024;
 
 exports.postAddUser = (req, res, next) => {
   console.log(req.body);
@@ -81,6 +84,56 @@ exports.logout = async (req, res, next) => {
 
     res.status(204).send();
   });
+};
+
+exports.requireAuthenticatedUser = (req, res, next) => {
+  userService.findUserByAccessToken(getAccessToken(req), (user) => {
+    if (!user) {
+      res.status(401).send({ detail: 'A valid bearer token is required' });
+      return;
+    }
+
+    req.authenticatedUser = user;
+    next();
+  });
+};
+
+exports.putTrading212Credentials = async (req, res, next) => {
+  const rawApiKey = req.body && req.body.apiKey;
+  const rawApiSecret = req.body && req.body.apiSecret;
+  const apiKey = typeof rawApiKey === 'string' ? rawApiKey : '';
+  const apiSecret = typeof rawApiSecret === 'string' ? rawApiSecret : '';
+
+  if (!apiKey.trim() || !apiSecret.trim()) {
+    res.status(400).send({
+      detail: 'Both apiKey and apiSecret are required.'
+    });
+    return;
+  }
+
+  if (
+    apiKey.length > MAX_CREDENTIAL_LENGTH ||
+    apiSecret.length > MAX_CREDENTIAL_LENGTH
+  ) {
+    res.status(400).send({
+      detail: `apiKey and apiSecret must be at most ${MAX_CREDENTIAL_LENGTH} characters.`
+    });
+    return;
+  }
+
+  try {
+    await trading212CredentialService.saveCredentials(
+      req.authenticatedUser._id,
+      apiKey,
+      apiSecret
+    );
+    res.status(204).send();
+  } catch (error) {
+    console.log('Failed to save Trading 212 credentials');
+    res.status(500).send({
+      detail: 'Could not save Trading 212 credentials.'
+    });
+  }
 };
 
 exports.getAllUsers = (req, res, next) => {

@@ -9,6 +9,17 @@ const swaggerFile = require('./swagger_output.json');
 //use .env file
 require('dotenv').config();
 
+const {
+  loadEncryptionKey
+} = require('./services/trading212-credential-service');
+
+try {
+  loadEncryptionKey();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
+
 const errorController = require('./controllers/error');
 
 const app = express();

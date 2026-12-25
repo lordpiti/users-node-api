@@ -19,6 +19,12 @@ router.post('/Login', adminController.loginFacebook);
 
 router.post('/Logout', adminController.logout);
 
+router.put(
+  '/Trading212Credentials',
+  adminController.requireAuthenticatedUser,
+  adminController.putTrading212Credentials
+);
+
 router.get(
   '/UserList',
   adminController.checkAccess,
